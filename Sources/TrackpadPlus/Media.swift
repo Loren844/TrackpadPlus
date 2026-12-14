@@ -7,6 +7,13 @@ enum Media {
         case playPause = 2, next = 4, previous = 5
     }
 
+    enum Outcome: String {
+        case sent
+        /// La page ne gère pas suivant/précédent (une vidéo YouTube seule, par exemple) :
+        /// on a avancé ou reculé de 10 secondes à la place.
+        case skipped
+    }
+
     /// Depuis macOS 15.4, seuls les programmes d'Apple peuvent dialoguer avec
     /// MediaRemote : on passe donc par osascript. Aucune autorisation n'est demandée.
     /// Sans lecteur ouvert, rien n'est envoyé, sinon macOS lancerait Musique.
@@ -18,17 +25,34 @@ enum Media {
       if (path.isNil() || path.client.isNil() || !ObjC.unwrap(path.client.bundleIdentifier)) return 'none';
       if (argv.length == 0) return 'player';
       ObjC.bindFunction('MRMediaRemoteSendCommand', ['bool', ['int', 'id']]);
-      const ok = $.MRMediaRemoteSendCommand(parseInt(argv[0]), $());
+      const request = $.NSClassFromString('MRNowPlayingRequest');
+      let command = parseInt(argv[0]), options = $(), result = 'sent';
+      if (command == 4 || command == 5) {
+        const list = request.localSupportedCommands, ids = [];
+        for (let i = 0; !list.isNil() && i < Number(list.count); i++) ids.push(Number(list.objectAtIndex(i).command));
+        const item = request.localNowPlayingItem;
+        if (!ids.includes(command) && ids.includes(24) && !item.isNil() && !item.nowPlayingInfo.isNil()) {
+          const get = (key) => item.nowPlayingInfo.objectForKey('kMRMediaRemoteNowPlayingInfo' + key);
+          const number = (key) => { const v = get(key); return v.isNil() ? 0 : Number(ObjC.unwrap(v)); };
+          const stamp = get('Timestamp'), age = stamp.isNil() ? 0 : -Number(stamp.timeIntervalSinceNow);
+          let position = number('ElapsedTime') + age * number('PlaybackRate') + (command == 4 ? 10 : -10);
+          if (number('Duration') > 0) position = Math.min(position, number('Duration') - 1);
+          options = $({ kMRMediaRemoteOptionPlaybackPosition: Math.max(0, position) });
+          command = 24; // SeekToPlaybackPosition
+          result = 'skipped';
+        }
+      }
+      const ok = $.MRMediaRemoteSendCommand(command, options);
       $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
-      return ok ? 'sent' : 'failed';
+      return ok ? result : 'failed';
     }
     """
 
-    /// `completion` reçoit vrai si la commande est partie.
-    static func send(_ command: Command, completion: @escaping (Bool) -> Void) {
+    /// `completion` reçoit nil si rien n'a été envoyé.
+    static func send(_ command: Command, completion: @escaping (Outcome?) -> Void) {
         DispatchQueue.global(qos: .userInteractive).async {
-            let sent = run([String(command.rawValue)]) == "sent"
-            DispatchQueue.main.async { completion(sent) }
+            let outcome = run([String(command.rawValue)]).flatMap(Outcome.init)
+            DispatchQueue.main.async { completion(outcome) }
         }
     }
 

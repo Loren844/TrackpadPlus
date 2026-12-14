@@ -38,6 +38,8 @@ Après une mise à jour, macOS oublie l'autorisation Accessibilité. Tout contin
 
 **Lecture/pause ou le changement de morceau ne fait rien.** C'est voulu quand aucune app n'a de média en cours ou en pause : sinon macOS ouvrirait Musique.
 
+**Sur YouTube, la vidéo avance ou recule de 10 secondes.** YouTube n'accepte « suivant » et « précédent » que dans une playlist. Sur une vidéo seule, l'app avance ou recule de 10 secondes à la place.
+
 **Le volume ne change pas sur un écran externe.** Certaines sorties HDMI ne se règlent pas par logiciel. La luminosité concerne l'écran intégré.
 
 **Désinstaller.** Décoche « Ouvrir au démarrage », quitte l'app, puis mets-la à la corbeille.

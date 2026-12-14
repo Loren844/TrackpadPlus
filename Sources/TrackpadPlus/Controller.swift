@@ -94,7 +94,13 @@ final class Controller {
     }
 
     private func media(_ command: Media.Command, symbol: String, at place: HUD.Place) {
-        Media.send(command) { [hud] sent in hud.show(sent ? symbol : "play.slash.fill", at: place) }
+        Media.send(command) { [hud] outcome in
+            switch outcome {
+            case .sent: hud.show(symbol, at: place)
+            case .skipped: hud.show(command == .next ? "goforward.10" : "gobackward.10", at: place)
+            case nil: hud.show("play.slash.fill", at: place)
+            }
+        }
     }
 
     private func haptic() {

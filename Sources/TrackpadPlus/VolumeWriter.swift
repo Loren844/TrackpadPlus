@@ -26,8 +26,10 @@ final class VolumeWriter {
         next = nil
         busy = true
         queue.async { [self] in
-            if value.unmute, Volume.isMuted { Volume.setMuted(false) }
+            if value.level > 0, value.unmute, Volume.isMuted { Volume.setMuted(false) }
             Volume.set(value.level)
+            // Au niveau 0, certains casques laissent encore passer un filet de son.
+            if value.level == 0 { Volume.setMuted(true) }
             DispatchQueue.main.asyncAfter(deadline: .now() + interval) { self.writeNext() }
         }
     }
