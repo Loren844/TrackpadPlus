@@ -6,6 +6,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
     private var statusItem: NSStatusItem!
     private var permissionTimer: Timer?
+    private var updateTimer: Timer?
+    private var updating = false
 
     // Distance (mm) pour parcourir toute l'échelle, largeur (mm) de la bande sensible.
     private let speeds: [(String, Double)] = [("Lente", 90), ("Normale", 60), ("Rapide", 40)]
@@ -17,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_: Notification) {
-        defaults.register(defaults: ["enabled": true, "travel": 60.0, "edge": 7.0])
+        defaults.register(defaults: ["enabled": true, "travel": 60.0, "edge": 7.0, "topSwipe": true, "autoUpdate": true])
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "rectangle.and.hand.point.up.left", accessibilityDescription: "TrackpadPlus")
@@ -35,11 +37,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         apply()
 
         if !controller.clicks.start() {
-            Self.requestAccessibility()
+            // Une seule demande : ensuite, le menu suffit.
+            if !defaults.bool(forKey: "askedAccessibility") {
+                defaults.set(true, forKey: "askedAccessibility")
+                Self.requestAccessibility()
+            }
             permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
                 if self?.controller.clicks.start() == true { timer.invalidate() }
             }
         }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.autoUpdate() }
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.autoUpdate() }
+    }
+
+    // MARK: Mises à jour
+
+    private func autoUpdate() {
+        if defaults.bool(forKey: "autoUpdate") { update(manual: false) }
+    }
+
+    private func update(manual: Bool) {
+        guard !updating else { return }
+        updating = true
+        Task { @MainActor in
+            defer { updating = false }
+            do {
+                switch try await Updater.update() {
+                case .installed:
+                    Updater.relaunchAfterExit()
+                    NSApp.terminate(nil)
+                case .upToDate:
+                    if manual { inform("TrackpadPlus est à jour", "Tu as la version \(Updater.currentVersion).") }
+                }
+            } catch {
+                // En automatique, on réessaiera plus tard sans déranger.
+                if manual { inform("Mise à jour impossible", error.localizedDescription, offerPage: true) }
+            }
+        }
+    }
+
+    private func inform(_ title: String, _ text: String, offerPage: Bool = false) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.addButton(withTitle: "OK")
+        if offerPage { alert.addButton(withTitle: "Ouvrir la page de téléchargement") }
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.open(Updater.page) }
     }
 
     func applicationWillTerminate(_: Notification) { Trackpad.shared.stop() }
@@ -47,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func apply() {
         controller.travelForFullRange = defaults.double(forKey: "travel")
         Trackpad.shared.config.edgeWidth = defaults.double(forKey: "edge")
+        Trackpad.shared.config.topSwipeEnabled = defaults.bool(forKey: "topSwipe")
         let enabled = defaults.bool(forKey: "enabled")
         enabled ? Trackpad.shared.start() : Trackpad.shared.stop()
         statusItem.button?.appearsDisabled = !enabled
@@ -60,12 +106,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(choice("Vitesse des glissements", speeds, key: "travel"))
         menu.addItem(choice("Largeur des bords", widths, key: "edge"))
+        add(to: menu, "Changer de morceau sur le bord du haut", #selector(toggleTopSwipe), on: defaults.bool(forKey: "topSwipe"))
         menu.addItem(.separator())
         if !AXIsProcessTrusted() {
-            add(to: menu, "⚠️ Autoriser lecture/pause…", #selector(openAccessibility))
+            add(to: menu, "⚠️ Éviter les clics dans les coins…", #selector(openAccessibility))
         }
         add(to: menu, "Ouvrir au démarrage", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
         add(to: menu, "Redétecter le trackpad", #selector(rescan))
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Version \(Updater.currentVersion)", action: nil, keyEquivalent: ""))
+        add(to: menu, "Mises à jour automatiques", #selector(toggleAutoUpdate), on: defaults.bool(forKey: "autoUpdate"))
+        add(to: menu, "Rechercher une mise à jour…", #selector(checkForUpdate))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quitter TrackpadPlus", action: #selector(NSApplication.terminate), keyEquivalent: "q"))
     }
@@ -99,6 +150,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(!defaults.bool(forKey: "enabled"), forKey: "enabled")
         apply()
     }
+    @objc private func toggleTopSwipe() {
+        defaults.set(!defaults.bool(forKey: "topSwipe"), forKey: "topSwipe")
+        apply()
+    }
+    @objc private func toggleAutoUpdate() { defaults.set(!defaults.bool(forKey: "autoUpdate"), forKey: "autoUpdate") }
+    @objc private func checkForUpdate() { update(manual: true) }
     @objc private func rescan() { apply() }
     @objc private func openAccessibility() {
         Self.requestAccessibility()

@@ -41,6 +41,15 @@ final class Controller {
         case .cornerTapped(let c):
             clicks.expectClick()
             corner(c)
+        case .topSwiped(let direction):
+            // Le pointeur a suivi le doigt : on le ramène et on le fige jusqu'au lever.
+            CGAssociateMouseAndMouseCursorPosition(0)
+            CGWarpMouseCursorPosition(cursorAtTouch)
+            haptic()
+            if direction == .left { media(.previous, symbol: "backward.fill", at: .topLeft) }
+            else { media(.next, symbol: "forward.fill", at: .topRight) }
+        case .topSwipeEnded:
+            CGAssociateMouseAndMouseCursorPosition(1)
         }
     }
 
@@ -80,14 +89,12 @@ final class Controller {
             hud.show(!ok ? "speaker.badge.exclamationmark.fill" : Volume.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                      bluetooth: Volume.isBluetooth, at: .topRight)
         case .topLeft:
-            guard AXIsProcessTrusted() else {
-                hud.show("lock.fill", at: .topLeft)
-                return AppDelegate.requestAccessibility()
-            }
-            Media.playPauseIfPossible { [hud] sent in
-                hud.show(sent ? "playpause.fill" : "play.slash.fill", at: .topLeft)
-            }
+            media(.playPause, symbol: "playpause.fill", at: .topLeft)
         }
+    }
+
+    private func media(_ command: Media.Command, symbol: String, at place: HUD.Place) {
+        Media.send(command) { [hud] sent in hud.show(sent ? symbol : "play.slash.fill", at: place) }
     }
 
     private func haptic() {

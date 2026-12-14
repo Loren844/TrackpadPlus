@@ -56,6 +56,22 @@ final class GestureEngineTests: XCTestCase {
         XCTAssertEqual(play(line((60, 40), (2, 40)) + line((2, 40), (2, 70))), [.touchBegan]) // arrive au bord
         XCTAssertEqual(play(line((3, 40), (60, 40))), [.touchBegan])    // part du bord à l'horizontale
     }
+    func testTopSwipes() {
+        XCTAssertEqual(play(line((40, h - 3), (90, h - 4), n: 20)), [.touchBegan, .topSwiped(.right), .topSwipeEnded])
+        XCTAssertEqual(play(line((90, h - 3), (30, h - 4), n: 20)), [.touchBegan, .topSwiped(.left), .topSwipeEnded])
+        // Départ dans un coin : ni appui sur le coin, ni glissement vertical.
+        XCTAssertEqual(play(line((3, h - 3), (50, h - 3), n: 20)), [.touchBegan, .topSwiped(.right), .topSwipeEnded])
+    }
+    func testTopMovementsThatAreNotSwipes() {
+        XCTAssertEqual(play(line((40, h - 3), (90, h - 3), n: 200)), [.touchBegan]) // lent
+        XCTAssertEqual(play(line((40, h - 3), (50, h - 3), n: 10)), [.touchBegan])  // court
+        XCTAssertEqual(play(line((40, h - 3), (80, h - 18), n: 20)), [.touchBegan]) // s'écarte du bord
+        XCTAssertEqual(play(line((40, h - 15), (90, h - 15), n: 20)), [.touchBegan]) // pas au bord
+    }
+    func testTopSwipeCanBeDisabled() {
+        engine.config.topSwipeEnabled = false
+        XCTAssertEqual(play(line((40, h - 3), (90, h - 3), n: 20)), [.touchBegan])
+    }
     func testTypingBlocksStart() {
         XCTAssertEqual(play(line((3, 10), (3, 50)), allowStart: false), [.touchBegan])
     }

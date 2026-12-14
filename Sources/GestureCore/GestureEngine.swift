@@ -1,6 +1,7 @@
 import Foundation
 
 public enum Edge: Sendable { case left, right }
+public enum Direction: Sendable { case left, right }
 public enum Corner: Sendable { case topLeft, topRight }
 
 /// Un doigt en contact. Positions en millimètres, origine en bas à gauche.
@@ -18,6 +19,9 @@ public enum GestureEvent: Equatable, Sendable {
     case slideMoved(Edge, Double)
     case slideEnded(Edge)
     case cornerTapped(Corner)
+    /// Glissement horizontal le long du bord du haut, une seule fois par geste.
+    case topSwiped(Direction)
+    case topSwipeEnded
 }
 
 public struct GestureConfig: Sendable {
@@ -27,6 +31,12 @@ public struct GestureConfig: Sendable {
     public var slideThreshold = 3.0
     public var tapMaxDuration = 0.3
     public var tapMaxMovement = 2.0
+    public var topSwipeEnabled = true
+    /// Distance à parcourir le long du bord du haut, assez vite et sans s'en écarter,
+    /// pour ne pas confondre avec un déplacement du pointeur.
+    public var swipeDistance = 20.0
+    public var swipeMaxDuration = 0.5
+    public var swipeMaxDrift = 6.0
     public init() {}
 }
 
@@ -40,12 +50,15 @@ public final class GestureEngine {
         var time: Double
         var maxMovement = 0.0
         var edge: Edge?
+        var top: Bool
         var corner: Corner?
     }
     private enum State {
         case idle
         case candidate(Candidate)
         case sliding(Edge, Contact)
+        case swiping(start: Contact, time: Double)
+        case swiped
         case ignored
     }
 
@@ -65,8 +78,9 @@ public final class GestureEngine {
         case .idle:
             guard let first = contacts.first else { return [] }
             let edge = edge(at: first), corner = corner(at: first)
-            if contacts.count == 1, allowStart, edge != nil || corner != nil {
-                state = .candidate(Candidate(start: first, last: first, time: time, edge: edge, corner: corner))
+            let top = config.topSwipeEnabled && first.y >= height - config.edgeWidth
+            if contacts.count == 1, allowStart, edge != nil || corner != nil || top {
+                state = .candidate(Candidate(start: first, last: first, time: time, edge: edge, top: top, corner: corner))
             } else {
                 state = .ignored
             }
@@ -88,8 +102,22 @@ public final class GestureEngine {
                 state = .sliding(edge, now)
                 return [.slideBegan(edge)]
             }
-            state = .ignored
+            state = c.top && abs(dx) > 2 * abs(dy) ? .swiping(start: c.start, time: time) : .ignored
             return []
+
+        case .swiping(let start, let began):
+            guard let now = contacts.first else { state = .idle; return [] }
+            let dx = now.x - start.x
+            guard contacts.count == 1, now.id == start.id, time - began <= config.swipeMaxDuration,
+                  abs(now.y - start.y) <= config.swipeMaxDrift else { state = .ignored; return [] }
+            guard abs(dx) >= config.swipeDistance else { return [] }
+            state = .swiped
+            return [.topSwiped(dx > 0 ? .right : .left)]
+
+        case .swiped:
+            guard contacts.isEmpty else { return [] }
+            state = .idle
+            return [.topSwipeEnded]
 
         case .sliding(let edge, let last):
             guard contacts.count == 1, let now = contacts.first, now.id == last.id else {
@@ -115,8 +143,11 @@ public final class GestureEngine {
 
     public func reset() -> [GestureEvent] {
         defer { state = .idle }
-        if case .sliding(let edge, _) = state { return [.slideEnded(edge)] }
-        return []
+        switch state {
+        case .sliding(let edge, _): return [.slideEnded(edge)]
+        case .swiped: return [.topSwipeEnded]
+        default: return []
+        }
     }
 
     private func isTap(_ c: Candidate, at time: Double) -> Bool {
