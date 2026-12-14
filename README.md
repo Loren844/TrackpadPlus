@@ -4,8 +4,8 @@ Une petite app de barre de menus qui donne de nouvelles fonctions aux bords et a
 
 | Geste (un seul doigt) | Action |
 |---|---|
-| Glisser sur le bord gauche | Volume |
-| Glisser sur le bord droit | Luminosité |
+| Glisser sur le bord gauche | Luminosité |
+| Glisser sur le bord droit | Volume |
 | Tapoter le coin en haut à droite | Couper / remettre le son |
 | Tapoter le coin en haut à gauche | Lecture / pause |
 
@@ -26,6 +26,8 @@ L'icône apparaît dans la barre de menus. Tu peux y régler la vitesse des glis
 
 **Un geste ne se déclenche pas.** Il doit commencer au bord ou dans le coin, avec un seul doigt sur le trackpad. Les gestes sont aussi bloqués une demi-seconde après chaque frappe au clavier. Sinon, essaie « Redétecter le trackpad » dans le menu.
 
+**Lecture/pause ne fait rien.** C'est voulu quand aucune app n'a de média en cours ou en pause : sinon macOS ouvrirait Musique.
+
 **Le volume ne change pas sur un écran externe.** Certaines sorties HDMI ne se règlent pas par logiciel. La luminosité concerne l'écran intégré.
 
 **Désinstaller.** Décoche « Ouvrir au démarrage », quitte l'app, puis mets-la à la corbeille.
@@ -42,4 +44,4 @@ swift test      # teste la reconnaissance des gestes
 
 `TrackpadPlus --diagnostic` vérifie l'accès au trackpad, au volume et à la luminosité.
 
-L'app utilise deux frameworks privés d'Apple, `MultitouchSupport` et `DisplayServices`. Une mise à jour de macOS peut donc la casser.
+L'app utilise deux frameworks privés d'Apple, `MultitouchSupport` et `DisplayServices`, et interroge `MediaRemote` pour savoir si un média est en cours. Une mise à jour de macOS peut donc la casser.

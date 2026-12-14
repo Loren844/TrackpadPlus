@@ -16,9 +16,10 @@ enum Volume {
         return status == noErr && id != kAudioObjectUnknown ? id : nil
     }
 
-    private static func read<T: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, _ initial: T) -> T? {
+    private static func read<T: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, _ initial: T,
+                                _ scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeOutput) -> T? {
         guard let device else { return nil }
-        var a = address(selector), value = initial, size = UInt32(MemoryLayout<T>.size)
+        var a = address(selector, scope), value = initial, size = UInt32(MemoryLayout<T>.size)
         guard AudioObjectHasProperty(device, &a) else { return nil }
         return AudioObjectGetPropertyData(device, &a, 0, nil, &size, &value) == noErr ? value : nil
     }
@@ -37,6 +38,11 @@ enum Volume {
     @discardableResult
     static func set(_ level: Float) -> Bool {
         write(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, min(max(level, 0), 1))
+    }
+
+    static var isBluetooth: Bool {
+        let transport = read(kAudioDevicePropertyTransportType, UInt32(0), kAudioObjectPropertyScopeGlobal)
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
     static var isMuted: Bool { read(kAudioDevicePropertyMute, UInt32(0)) == 1 }
@@ -78,8 +84,49 @@ enum Brightness {
 }
 
 enum Media {
+    /// Depuis macOS 15.4, seuls les programmes d'Apple peuvent lire l'état de lecture :
+    /// on passe donc par osascript.
+    private static let query = """
+    ObjC.import('Foundation');
+    $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load;
+    const path = $.NSClassFromString('MRNowPlayingRequest').localNowPlayingPlayerPath;
+    let id = null;
+    if (!path.isNil() && !path.client.isNil()) id = ObjC.unwrap(path.client.bundleIdentifier);
+    id ? 'player' : 'none';
+    """
+
+    /// Indique si une app a un média en cours ou en pause. nil si macOS ne répond pas.
+    static func hasPlayer() -> Bool? {
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-l", "JavaScript", "-e", query]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if process.isRunning { process.terminate() } }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        switch String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "player": return true
+        case "none": return false
+        default: return nil
+        }
+    }
+
+    /// Lecture/pause, sauf si rien n'est en cours : macOS ouvrirait alors Musique.
+    /// `completion` reçoit faux si rien n'a été envoyé.
+    static func playPauseIfPossible(completion: @escaping (Bool) -> Void) {
+        DispatchQueue.global(qos: .userInteractive).async {
+            let send = hasPlayer() ?? true
+            DispatchQueue.main.async {
+                if send { playPause() }
+                completion(send)
+            }
+        }
+    }
+
     /// Simule la touche lecture/pause du clavier. Demande l'autorisation Accessibilité.
-    static func playPause() {
+    private static func playPause() {
         let playKey = 16 // NX_KEYTYPE_PLAY
         for down in [true, false] {
             let state = down ? 0xA : 0xB

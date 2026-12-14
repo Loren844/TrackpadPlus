@@ -4,10 +4,13 @@ import GestureCore
 /// Traduit les gestes en actions.
 final class Controller {
     private let hud = HUD()
+    private let volume = VolumeWriter()
     let clicks = ClickFilter()
     var travelForFullRange = 60.0 // mm à parcourir pour aller de 0 à 100 %
 
     private var level: Float?
+    private var muted = false
+    private var bluetooth = false
     private var cursorAtTouch = CGPoint.zero
 
     init() {
@@ -21,7 +24,9 @@ final class Controller {
             clicks.cancelExpectation()
             cursorAtTouch = CGEvent(source: nil)?.location ?? .zero
         case .slideBegan(let edge):
-            level = edge == .left ? Volume.level : Brightness.level
+            level = edge == .left ? Brightness.level : volume.pending ?? Volume.level
+            muted = edge == .right && Volume.isMuted
+            bluetooth = edge == .right && Volume.isBluetooth
             CGAssociateMouseAndMouseCursorPosition(0)
             CGWarpMouseCursorPosition(cursorAtTouch)
             haptic()
@@ -46,10 +51,10 @@ final class Controller {
         level = new
         switch edge {
         case .left:
-            if Volume.isMuted, delta > 0 { Volume.setMuted(false) }
-            Volume.set(new)
-        case .right:
             Brightness.set(new)
+        case .right:
+            if delta > 0 { muted = false }
+            volume.set(new, unmute: delta > 0)
         }
         if new == 0 || new == 1 { haptic() }
         show(edge)
@@ -58,11 +63,12 @@ final class Controller {
     private func show(_ edge: Edge) {
         switch edge {
         case .left:
-            guard let level else { return hud.show("speaker.badge.exclamationmark.fill", at: .left) }
-            hud.show(Volume.isMuted || level == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", level: level, at: .left)
+            guard let level else { return hud.show("sun.max.trianglebadge.exclamationmark", at: .left) }
+            hud.show("sun.max.fill", level: level, at: .left)
         case .right:
-            guard let level else { return hud.show("sun.max.trianglebadge.exclamationmark", at: .right) }
-            hud.show("sun.max.fill", level: level, at: .right)
+            guard let level else { return hud.show("speaker.badge.exclamationmark.fill", bluetooth: bluetooth, at: .right) }
+            hud.show(muted || level == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", level: level,
+                     bluetooth: bluetooth, at: .right)
         }
     }
 
@@ -72,14 +78,15 @@ final class Controller {
         case .topRight:
             let ok = Volume.setMuted(!Volume.isMuted)
             hud.show(!ok ? "speaker.badge.exclamationmark.fill" : Volume.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                     at: .topRight)
+                     bluetooth: Volume.isBluetooth, at: .topRight)
         case .topLeft:
             guard AXIsProcessTrusted() else {
                 hud.show("lock.fill", at: .topLeft)
                 return AppDelegate.requestAccessibility()
             }
-            Media.playPause()
-            hud.show("playpause.fill", at: .topLeft)
+            Media.playPauseIfPossible { [hud] sent in
+                hud.show(sent ? "playpause.fill" : "play.slash.fill", at: .topLeft)
+            }
         }
     }
 

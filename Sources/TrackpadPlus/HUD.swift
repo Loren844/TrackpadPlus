@@ -8,12 +8,26 @@ final class HUD {
     final class Model: ObservableObject {
         @Published var symbol = "speaker.wave.2.fill"
         @Published var level: Double?
+        @Published var bluetooth = false
+    }
+
+    /// Le logo Bluetooth, absent des icônes système d'Apple.
+    private struct BluetoothLogo: Shape {
+        func path(in r: CGRect) -> Path {
+            func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: r.minX + x * r.width, y: r.minY + y * r.height) }
+            return Path { $0.addLines([p(0, 0.27), p(1, 0.73), p(0.5, 1), p(0.5, 0), p(1, 0.27), p(0, 0.73)]) }
+        }
     }
 
     private struct Content: View {
         @ObservedObject var model: Model
+        private var logo: some View {
+            BluetoothLogo()
+                .stroke(.primary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+        }
         var body: some View {
             VStack(spacing: 12) {
+                if model.bluetooth, model.level != nil { logo.frame(width: 9, height: 17) }
                 if let level = model.level {
                     GeometryReader { geo in
                         ZStack(alignment: .bottom) {
@@ -28,6 +42,9 @@ final class HUD {
             }
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) {
+                if model.bluetooth, model.level == nil { logo.frame(width: 6, height: 11).padding(8) }
+            }
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
     }
@@ -47,7 +64,8 @@ final class HUD {
         return p
     }()
 
-    func show(_ symbol: String, level: Float? = nil, at place: Place) {
+    func show(_ symbol: String, level: Float? = nil, bluetooth: Bool = false, at place: Place) {
+        model.bluetooth = bluetooth
         model.symbol = symbol
         model.level = level.map(Double.init)
         let mouse = NSEvent.mouseLocation

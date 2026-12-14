@@ -20,7 +20,7 @@ func draw(_ px: Int) -> Data {
     NSColor(white: 1, alpha: 0.12).setFill(); box(212, 292, 600, 440, 56).fill()
     let blue = NSColor(red: 0.35, green: 0.72, blue: 1, alpha: 1), amber = NSColor(red: 1, green: 0.76, blue: 0.28, alpha: 1)
     // Curseurs des bords
-    for (x, color, level) in [(CGFloat(252), blue, CGFloat(150)), (724, amber, 210)] {
+    for (x, color, level) in [(CGFloat(252), amber, CGFloat(150)), (724, blue, 210)] {
         color.withAlphaComponent(0.25).setFill(); box(x, 332, 48, 250, 24).fill()
         color.setFill(); box(x, 332, 48, level, 24).fill()
         box(x, 636, 48, 48, 24).fill() // coins

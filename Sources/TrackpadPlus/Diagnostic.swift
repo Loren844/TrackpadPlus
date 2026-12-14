@@ -17,6 +17,7 @@ enum Diagnostic {
         usleep(150_000)
         print("Sourdine :", Volume.isMuted != muted ? "OK" : "ÉCHEC")
         Volume.setMuted(muted)
+        print("Média en cours ou en pause :", Media.hasPlayer().map { $0 ? "oui" : "non" } ?? "ÉCHEC de la détection")
         print("Accessibilité :", AXIsProcessTrusted() ? "autorisée" : "non autorisée")
     }
 
